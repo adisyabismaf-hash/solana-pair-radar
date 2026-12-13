@@ -15,7 +15,7 @@ Spot traders on Solana who hold long-tail tokens and want to know *when one toke
 
 ## What it does
 
-1. **Builds a liquid universe**: pulls Solana's most traded pools from CoinGecko, keeps each token's deepest pool, drops stablecoins, pools younger than 14 days and pools below a liquidity floor you choose. The top of the list is mostly SOL against stablecoins, so it keeps paging (up to 10 pages, 200 pools) until it has enough distinct tokens, and shows how many pools each filter removed. **Skip majors** (on by default) also drops SOL and its staking tokens, BTC/ETH wrappers and bridged large caps (HYPE, ZEC, XRP and similar), so the pairs come from the long tail; the full list is `MAJORS` in `lib/coingecko.ts`. Untick it, or call `/api/scan?majors=1`, to include them.
+1. **Builds a long-tail universe**: takes CoinGecko's Solana Ecosystem category ranked by market cap, maps each coin to its Solana mint, drops stablecoins and (with **Skip majors**, on by default) SOL and its staking tokens, BTC/ETH wrappers and bridged large caps (HYPE, ZEC, XRP and similar; full list in `MAJORS` in `lib/coingecko.ts`). It then looks up each token's deepest Solana pool and keeps it only if that pool is above the liquidity floor you choose and at least 14 days old. Ranking by market cap rather than 24h volume matters: the top of the volume list is mostly thin, days-old memecoin pools (in one live scan, 155 of the top 200 pools had under $100k liquidity). The UI shows how many coins each filter removed. Untick Skip majors, or call `/api/scan?majors=1`, to include majors.
 2. **Pulls hourly price history** for every token (up to ~41 days).
 3. **Tests every pair**:
    - hedge ratio β from `ln A = α + β·ln B` (OLS)
@@ -34,7 +34,9 @@ CoinGecko data drives every number in the app. Onchain network ID: `solana`.
 
 | Endpoint | Used for |
 |---|---|
-| `GET /onchain/networks/solana/pools?include=base_token,quote_token&sort=h24_volume_usd_desc&page=N` | Token universe: liquidity (`reserve_in_usd`), pool age (`pool_created_at`), 24h volume, token symbols/addresses from `included` |
+| `GET /coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250` | Candidate coins, ranked by market cap |
+| `GET /coins/list?include_platform=true` | Each coin's Solana mint address |
+| `GET /onchain/networks/solana/tokens/multi/{mints}?include=top_pools` (30 mints per call) | Each token's top pools: liquidity (`reserve_in_usd`), pool age (`pool_created_at`), pool address |
 | `GET /onchain/networks/solana/tokens/{address}/ohlcv/hour?limit=…&include_empty_intervals=true` (Analyst plan) | Hourly USD closes per token, aggregated across pools |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?token={address}&…` (Demo-key fallback) | Same, from the token's deepest pool |
 

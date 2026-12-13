@@ -103,10 +103,10 @@ export default function Home() {
               {!visible.length && <p className="muted">No pair passed the filters right now. Tick &quot;show filtered&quot; to see why.</p>}
               <details className="small">
                 <summary>Universe ({data.tokens.length}) and exclusions ({data.excluded.length})</summary>
-                <ul>{data.tokens.map((t) => <li key={t.address}>{t.symbol}: deepest pool {usd(t.liquidityUsd)}, {t.bars} hourly bars</li>)}</ul>
+                <ul>{data.tokens.map((t) => <li key={t.address}>{t.symbol}{t.marketCapRank ? ` (market cap #${t.marketCapRank})` : ''}: deepest pool {usd(t.liquidityUsd)}, {t.bars} hourly bars</li>)}</ul>
                 <ul>{data.excluded.map((x) => <li key={x.symbol}>{x.symbol}: {x.reason}</li>)}</ul>
                 {data.discovery && (
-                  <p className="muted">Looked at {data.discovery.poolsSeen} top Solana pools ({data.discovery.pagesScanned} pages): {data.discovery.thinPools} below the liquidity floor, {data.discovery.youngPools} younger than 14 days, {data.discovery.stableSides} stablecoin sides{data.params.skipMajors ? ` and ${data.discovery.majorSides} major sides` : ''} skipped.</p>
+                  <p className="muted">Checked the top {data.discovery.coinsListed} Solana-ecosystem coins on CoinGecko by market cap: {data.discovery.stables} stablecoins{data.params.skipMajors ? `, ${data.discovery.majors} majors` : ''} and {data.discovery.noSolanaMint} without a Solana mint skipped. Of {data.discovery.poolLookups} looked up onchain, {data.discovery.thinPools} had their deepest pool below the liquidity floor, {data.discovery.youngPools} a pool younger than 14 days, and {data.discovery.noPool} no pool.</p>
                 )}
               </details>
             </section>

@@ -41,45 +41,85 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); delete process.env.COINGECKO_PLAN; });
 
 describe('coingecko client', () => {
-  it('discovers tokens: skips stables, young and thin pools, keeps deepest pool per token', async () => {
+  // Discovery: /coins/markets (Solana Ecosystem by market cap) -> /coins/list mints -> tokens/multi top pools.
+  const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+  const WIF = 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm';
+  const markets = [
+    { id: 'solana', symbol: 'sol', name: 'Solana', current_price: 140, market_cap: 7e10, market_cap_rank: 6, total_volume: 1 },
+    { id: 'usd-coin', symbol: 'usdc', name: 'USDC', current_price: 1, market_cap: 6e10, market_cap_rank: 7, total_volume: 1 },
+    { id: 'bonk', symbol: 'bonk', name: 'Bonk', current_price: 0.00002, market_cap: 1.5e9, market_cap_rank: 70, total_volume: 1 },
+    { id: 'bridged-x', symbol: 'brx', name: 'Bridged X', current_price: 3, market_cap: 1e9, market_cap_rank: 90, total_volume: 1 },
+    { id: 'dogwifcoin', symbol: 'wif', name: 'dogwifhat', current_price: 0.8, market_cap: 8e8, market_cap_rank: 110, total_volume: 1 },
+    { id: 'tiny', symbol: 'tny', name: 'Tiny', current_price: 0.1, market_cap: 1e7, market_cap_rank: 900, total_volume: 1 },
+    { id: 'fresh', symbol: 'frsh', name: 'Fresh', current_price: 0.1, market_cap: 9e6, market_cap_rank: 950, total_volume: 1 },
+  ];
+  const list = [
+    { id: 'solana', platforms: {} }, { id: 'usd-coin', platforms: { solana: USDC } },
+    { id: 'bonk', platforms: { solana: BONK } }, { id: 'bridged-x', platforms: { ethereum: '0xabc' } },
+    { id: 'dogwifcoin', platforms: { solana: WIF } }, { id: 'tiny', platforms: { solana: 'TINY' } }, { id: 'fresh', platforms: { solana: 'FRESH' } },
+  ];
+  const pool = (addr: string, reserve: string, created: string) => ({ id: `solana_${addr}`, type: 'pool', attributes: { address: addr, name: addr, reserve_in_usd: reserve, pool_created_at: created, base_token_price_usd: '1', quote_token_price_usd: '1', volume_usd: { h24: '1000' } } });
+  const tokenRow = (mint: string, sym: string, poolIds: string[]) => ({ id: `solana_${mint}`, type: 'token', attributes: { address: mint, symbol: sym, name: sym, price_usd: '1.5' }, relationships: { top_pools: { data: poolIds.map((id) => ({ id: `solana_${id}`, type: 'pool' })) } } });
+  const multi = {
+    data: [tokenRow(BONK, 'Bonk', ['B1', 'B2']), tokenRow(WIF, '$WIF', ['W1']), tokenRow('TINY', 'TNY', ['T1']), tokenRow('FRESH', 'FRSH', ['F1'])],
+    included: [pool('B1', '500000', old), pool('B2', '4000000', old), pool('W1', '900000', old), pool('T1', '2000', old), pool('F1', '800000', young)],
+  };
+  const stubDiscovery = (urls: string[]) => vi.stubGlobal('fetch', vi.fn(async (url: string, init: { headers: Record<string, string> }) => {
+    urls.push(url); calls.push({ url, headers: init.headers });
+    const body = url.includes('/coins/markets') ? markets : url.includes('/coins/list') ? list : url.includes('/tokens/multi/') ? multi : {};
+    return new Response(JSON.stringify(body), { status: 200 });
+  }));
+
+  it('discovers by market cap: skips stables, majors, coins without a Solana mint, thin and young pools; picks the deepest pool', async () => {
     process.env.COINGECKO_API_KEY = 'test-key';
+    const urls: string[] = [];
+    stubDiscovery(urls);
     const cg = await import('../lib/coingecko');
-    const { candidates: out, stats } = await cg.discoverTokens({ maxPages: 10, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10 });
-    expect(out.map((x) => x.symbol)).toEqual(['SOL', 'TKN']);
-    expect(stats).toEqual({ pagesScanned: 1, poolsSeen: 4, thinPools: 1, youngPools: 1, stableSides: 1, majorSides: 0 }); // short page ends paging
-    expect(out[0]).toMatchObject({ address: SOL, poolAddress: 'P1', liquidityUsd: 9_000_000 });
-    expect(calls[0].url).toContain('https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools?');
-    expect(calls[0].url).toContain('sort=h24_volume_usd_desc');
+    const { candidates, stats } = await cg.discoverTokens({ minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10, skipMajors: true });
+    expect(candidates.map((x) => x.symbol)).toEqual(['Bonk', '$WIF']);
+    expect(candidates[0]).toMatchObject({ address: BONK, poolAddress: 'B2', liquidityUsd: 4_000_000, marketCapRank: 70 });
+    expect(stats).toEqual({ coinsListed: 7, noSolanaMint: 1, stables: 1, majors: 1, noPool: 0, thinPools: 1, youngPools: 1, poolLookups: 4 });
+    const m = urls.find((u) => u.includes('/coins/markets'))!;
+    expect(m).toContain('https://pro-api.coingecko.com/api/v3/coins/markets?');
+    expect(m).toContain('category=solana-ecosystem');
+    expect(m).toContain('order=market_cap_desc');
+    expect(urls.some((u) => u.includes('/coins/list?include_platform=true'))).toBe(true);
+    const t = urls.find((u) => u.includes('/tokens/multi/'))!;
+    expect(t).toContain(`/onchain/networks/solana/tokens/multi/${BONK},${WIF},TINY,FRESH?include=top_pools`);
     expect(calls[0].headers['x-cg-pro-api-key']).toBe('test-key');
   });
 
-  it('skipMajors drops SOL sides but keeps the long-tail token from a TKN/SOL pool', async () => {
+  it('keeps majors when skipMajors is off (SOL has no mint in this data, so it is counted there)', async () => {
     process.env.COINGECKO_API_KEY = 'k';
+    stubDiscovery([]);
     const cg = await import('../lib/coingecko');
-    const { candidates, stats } = await cg.discoverTokens({ maxPages: 10, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10, skipMajors: true });
-    expect(candidates.map((x) => x.symbol)).toEqual(['TKN']);
-    expect(candidates[0]).toMatchObject({ poolAddress: 'P2', liquidityUsd: 400_000 });
-    expect(stats.majorSides).toBe(2); // SOL in P1 and P2 (P3, P4 are filtered before sides are read)
+    const { stats } = await cg.discoverTokens({ minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10, skipMajors: false });
+    expect(stats.majors).toBe(0);
+    expect(stats.noSolanaMint).toBe(2);
     expect(cg.MAJORS.has('CBBTC') && cg.MAJORS.has('JITOSOL') && !cg.MAJORS.has('BONK')).toBe(true);
   });
 
-  it('keeps paging past SOL/stable pools until enough tokens are found, and stops at maxPages', async () => {
+  it('looks up at most 30 mints per tokens/multi call and stops once it has enough tokens', async () => {
     process.env.COINGECKO_API_KEY = 'k';
-    // Page 1: 20 deep SOL/USDC pools (what the real top of the list looks like). Page 2+: the token pools.
-    const solOnly = { data: Array.from({ length: 20 }, (_, i) => ({ ...pools.data[0], id: `solana_S${i}`, attributes: { ...pools.data[0].attributes, address: `S${i}` } })), included: pools.included };
+    process.env.COINGECKO_PLAN = 'demo';
+    const many = Array.from({ length: 70 }, (_, i) => ({ id: `c${i}`, symbol: `t${i}`, name: `T${i}`, current_price: 2, market_cap: 1e9 - i, market_cap_rank: 100 + i, total_volume: 1 }));
+    const manyList = many.map((c, i) => ({ id: c.id, platforms: { solana: `M${i}` } }));
     const urls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       urls.push(url);
-      const page = Number(new URL(url).searchParams.get('page'));
-      const body = page === 1 ? solOnly : { ...pools, data: Array.from({ length: 20 }, (_, i) => ({ ...pools.data[1], id: `solana_T${page}_${i}`, attributes: { ...pools.data[1].attributes, address: `T${page}_${i}` } })) };
-      return new Response(JSON.stringify(body), { status: 200 });
+      if (url.includes('/coins/markets')) return new Response(JSON.stringify(many));
+      if (url.includes('/coins/list')) return new Response(JSON.stringify(manyList));
+      const mints = decodeURIComponent(new URL(url).pathname.split('/').pop()!).split(',');
+      return new Response(JSON.stringify({ data: mints.map((m) => tokenRow(m, m, [`P${m}`])), included: mints.map((m) => pool(`P${m}`, '300000', old)) }));
     }));
     const cg = await import('../lib/coingecko');
-    const { candidates, stats } = await cg.discoverTokens({ maxPages: 3, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10 });
-    expect(candidates.map((x) => x.symbol)).toEqual(['SOL', 'TKN']); // only 2 distinct tokens exist in this data
-    expect(stats.pagesScanned).toBe(3); // went past page 1, capped at maxPages
-    expect(stats.stableSides).toBe(20);
-    expect(urls.map((u) => new URL(u).searchParams.get('page'))).toEqual(['1', '2', '3']);
+    const { candidates, stats } = await cg.discoverTokens({ minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10 });
+    const multiCalls = urls.filter((u) => u.includes('/tokens/multi/'));
+    expect(multiCalls).toHaveLength(1); // 30 mints in the first batch already give 13 tokens
+    expect(multiCalls[0].split('/').pop()!.split('?')[0].split(',')).toHaveLength(30);
+    expect(multiCalls[0]).toContain('https://api.coingecko.com/api/v3/');
+    expect(candidates).toHaveLength(13);
+    expect(stats.poolLookups).toBe(30);
   });
 
   it('paid plan uses token OHLCV; candles ascending; empty-hour ratio counted', async () => {
@@ -108,7 +148,7 @@ describe('coingecko client', () => {
     process.env.COINGECKO_API_KEY = 'super-secret';
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 401 })));
     const cg = await import('../lib/coingecko');
-    await expect(cg.discoverTokens({ maxPages: 1, minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 })).rejects.toThrow(/^CoinGecko 401 on \/onchain/);
-    await cg.discoverTokens({ maxPages: 1, minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 }).catch((e) => expect(String(e)).not.toContain('super-secret'));
+    await expect(cg.discoverTokens({ minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 })).rejects.toThrow(/^CoinGecko 401 on \/coins\/(markets|list)/);
+    await cg.discoverTokens({ minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 }).catch((e) => expect(String(e)).not.toContain('super-secret'));
   });
 });

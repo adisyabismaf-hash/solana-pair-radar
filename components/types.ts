@@ -4,9 +4,9 @@ export interface ScanResponse {
   mock: boolean;
   ohlcvSource: string;
   params: { minLiquidityUsd: number; maxTokens: number; hours: number; maxEmpty: number; skipMajors: boolean; settings: Settings };
-  tokens: { address: string; symbol: string; name: string; liquidityUsd: number; volume24hUsd: number; bars: number; lastPrice: number | null }[];
+  tokens: { address: string; symbol: string; name: string; liquidityUsd: number; volume24hUsd: number; marketCapRank: number | null; bars: number; lastPrice: number | null }[];
   excluded: { symbol: string; reason: string }[];
-  discovery: { pagesScanned: number; poolsSeen: number; thinPools: number; youngPools: number; stableSides: number; majorSides: number } | null;
+  discovery: { coinsListed: number; noSolanaMint: number; stables: number; majors: number; noPool: number; thinPools: number; youngPools: number; poolLookups: number } | null;
   pairCount: number;
   pairs: PairResult[];
   apiCalls: number;

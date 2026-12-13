@@ -3,7 +3,7 @@ import type { Candle } from './stats';
 import type { TokenSeries } from './pairs';
 
 /**
- * Minimal CoinGecko API client for the onchain (GeckoTerminal) endpoints we use.
+ * Minimal CoinGecko API client: /coins/markets + /coins/list for discovery, onchain (GeckoTerminal) endpoints for pools and candles.
  * Paid plans (Analyst/Lite/Pro) use pro-api.coingecko.com + x-cg-pro-api-key.
  * Demo plan uses api.coingecko.com + x-cg-demo-api-key.
  */
@@ -69,8 +69,6 @@ interface PoolItem {
   };
   relationships: { base_token: JsonApiRef; quote_token: JsonApiRef };
 }
-interface TokenInc { id: string; type: string; attributes: { address: string; name: string; symbol: string; coingecko_coin_id: string | null } }
-interface PoolsResponse { data: PoolItem[]; included?: TokenInc[] }
 interface OhlcvResponse { data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }
 
 const STABLES = new Set(['USDC', 'USDT', 'PYUSD', 'USDS', 'USDE', 'FDUSD', 'USDG', 'DAI', 'USD1', 'USDH', 'UXD', 'EURC', 'USDY', 'SUSD']);
@@ -89,60 +87,90 @@ const num = (s: string | null | undefined) => (s == null ? NaN : Number(s));
 export interface Candidate {
   address: string; symbol: string; name: string; poolAddress: string;
   liquidityUsd: number; volume24hUsd: number; priceUsd: number;
+  /** CoinGecko market-cap rank (null when unranked). */
+  marketCapRank?: number | null;
 }
 
 export interface DiscoveryStats {
-  pagesScanned: number; poolsSeen: number; thinPools: number; youngPools: number; stableSides: number; majorSides: number;
+  coinsListed: number; noSolanaMint: number; stables: number; majors: number;
+  noPool: number; thinPools: number; youngPools: number; poolLookups: number;
 }
 
+interface MarketCoin { id: string; symbol: string; name: string; current_price: number | null; market_cap: number | null; market_cap_rank: number | null; total_volume: number | null }
+interface ListedCoin { id: string; platforms?: Record<string, string | null> }
+interface MultiTokenResponse {
+  data: { id: string; attributes: { address: string; symbol: string; name: string; price_usd: string | null }; relationships?: { top_pools?: { data?: { id: string }[] } } }[];
+  included?: { id: string; type: string; attributes: PoolItem['attributes'] }[];
+}
+
+/** Demo allows 30 addresses per tokens/multi call (Analyst+ allows 50); 30 works on both. */
+const MULTI_BATCH = 30;
+
 /**
- * Discover the token universe from Solana's most traded pools.
- * The top pools are dominated by SOL against stablecoins, so we page on (up to maxPages, 20 pools each)
- * until enough distinct non-stable tokens pass the filters. Each token keeps its deepest pool.
- * Stablecoins, thin pools and young pools are excluded (and majors, when skipMajors is set); the counts are returned so the UI can show them.
+ * Finds long-tail Solana tokens:
+ * 1. CoinGecko's "Solana Ecosystem" category ranked by market cap (/coins/markets),
+ * 2. mapped to their Solana mint via /coins/list?include_platform=true,
+ * 3. minus stablecoins and (optionally) majors,
+ * 4. each token's deepest pool from /onchain/networks/solana/tokens/multi?include=top_pools,
+ *    kept only if that pool is above the liquidity floor and at least minPoolAgeDays old.
+ * Ranking by market cap (not 24h volume) avoids the thin, days-old memecoin pools that dominate the
+ * volume list. Counts for each filter are returned so the UI can show them.
  */
-export async function discoverTokens(opts: { maxPages: number; minLiquidityUsd: number; minPoolAgeDays: number; maxTokens: number; skipMajors?: boolean }): Promise<{ candidates: Candidate[]; stats: DiscoveryStats }> {
-  const best = new Map<string, Candidate>();
-  const stats: DiscoveryStats = { pagesScanned: 0, poolsSeen: 0, thinPools: 0, youngPools: 0, stableSides: 0, majorSides: 0 };
+export async function discoverTokens(opts: { minLiquidityUsd: number; minPoolAgeDays: number; maxTokens: number; skipMajors?: boolean; maxLookups?: number }): Promise<{ candidates: Candidate[]; stats: DiscoveryStats }> {
+  const stats: DiscoveryStats = { coinsListed: 0, noSolanaMint: 0, stables: 0, majors: 0, noPool: 0, thinPools: 0, youngPools: 0, poolLookups: 0 };
   const now = Date.now();
   // A few spare tokens, because some will be dropped later for empty hours or failed candles.
   const target = opts.maxTokens + 3;
-  for (let page = 1; page <= opts.maxPages; page++) {
-    const r = await get<PoolsResponse>(`/onchain/networks/${NETWORK}/pools`, {
-      include: 'base_token,quote_token', sort: 'h24_volume_usd_desc', page,
-    });
-    stats.pagesScanned++;
-    const tok = new Map((r.included ?? []).filter((x) => x.type === 'token').map((x) => [x.id, x.attributes]));
-    for (const p of r.data ?? []) {
-      stats.poolsSeen++;
-      const reserve = num(p.attributes.reserve_in_usd);
-      const created = p.attributes.pool_created_at ? Date.parse(p.attributes.pool_created_at) : NaN;
+  const maxLookups = opts.maxLookups ?? 120;
+
+  const [markets, list] = await Promise.all([
+    get<MarketCoin[]>('/coins/markets', { vs_currency: 'usd', category: 'solana-ecosystem', order: 'market_cap_desc', per_page: 250, page: 1 }),
+    get<ListedCoin[]>('/coins/list', { include_platform: true }),
+  ]);
+  const mintOf = new Map(list.map((c) => [c.id, c.platforms?.[NETWORK] ?? null]));
+
+  const queue: { mint: string; coin: MarketCoin }[] = [];
+  const seen = new Set<string>();
+  for (const coin of markets) {
+    stats.coinsListed++;
+    const sym = coin.symbol.toUpperCase();
+    const price = coin.current_price ?? 0;
+    if (STABLES.has(sym) || (price > 0.97 && price < 1.03)) { stats.stables++; continue; }
+    if (opts.skipMajors && MAJORS.has(sym)) { stats.majors++; continue; }
+    const mint = mintOf.get(coin.id);
+    if (!mint) { stats.noSolanaMint++; continue; }
+    if (seen.has(mint)) continue;
+    seen.add(mint);
+    queue.push({ mint, coin });
+  }
+
+  const out: Candidate[] = [];
+  for (let i = 0; i < queue.length && out.length < target && stats.poolLookups < maxLookups; i += MULTI_BATCH) {
+    const batch = queue.slice(i, i + MULTI_BATCH);
+    stats.poolLookups += batch.length;
+    const r = await get<MultiTokenResponse>(`/onchain/networks/${NETWORK}/tokens/multi/${batch.map((b) => b.mint).join(',')}`, { include: 'top_pools' });
+    const pools = new Map((r.included ?? []).filter((x) => x.type === 'pool').map((x) => [x.id, x.attributes]));
+    const byMint = new Map((r.data ?? []).map((t) => [t.attributes.address, t]));
+    for (const { mint, coin } of batch) {
+      if (out.length >= target) break;
+      const t = byMint.get(mint);
+      const deepest = (t?.relationships?.top_pools?.data ?? [])
+        .map((ref) => pools.get(ref.id))
+        .filter((p): p is PoolItem['attributes'] => !!p)
+        .sort((a, b) => num(b.reserve_in_usd) - num(a.reserve_in_usd))[0];
+      if (!t || !deepest) { stats.noPool++; continue; }
+      const reserve = num(deepest.reserve_in_usd);
+      const created = deepest.pool_created_at ? Date.parse(deepest.pool_created_at) : NaN;
       if (!(reserve >= opts.minLiquidityUsd)) { stats.thinPools++; continue; }
       if (Number.isFinite(created) && now - created < opts.minPoolAgeDays * 86_400_000) { stats.youngPools++; continue; }
-      const sides: [JsonApiRef, string | null][] = [
-        [p.relationships.base_token, p.attributes.base_token_price_usd],
-        [p.relationships.quote_token, p.attributes.quote_token_price_usd],
-      ];
-      for (const [ref, px] of sides) {
-        const id = ref.data?.id;
-        const t = id ? tok.get(id) : undefined;
-        if (!id || !t) continue;
-        const price = num(px);
-        if (STABLES.has(t.symbol.toUpperCase()) || (price > 0.97 && price < 1.03)) { stats.stableSides++; continue; }
-        if (opts.skipMajors && MAJORS.has(t.symbol.toUpperCase())) { stats.majorSides++; continue; }
-        const prev = best.get(id);
-        if (!prev || reserve > prev.liquidityUsd) {
-          best.set(id, {
-            address: addrOf(id), symbol: t.symbol, name: t.name, poolAddress: p.attributes.address,
-            liquidityUsd: reserve, volume24hUsd: num(p.attributes.volume_usd?.h24), priceUsd: price,
-          });
-        }
-      }
+      out.push({
+        address: mint, symbol: t.attributes.symbol || coin.symbol.toUpperCase(), name: coin.name, poolAddress: deepest.address,
+        liquidityUsd: reserve, volume24hUsd: num(deepest.volume_usd?.h24), priceUsd: num(t.attributes.price_usd) || (coin.current_price ?? 0),
+        marketCapRank: coin.market_cap_rank ?? null,
+      });
     }
-    if (best.size >= target || (r.data ?? []).length < 20) break;
   }
-  const candidates = [...best.values()].sort((a, b) => b.liquidityUsd - a.liquidityUsd).slice(0, target);
-  return { candidates, stats };
+  return { candidates: out, stats };
 }
 
 /** Hourly USD candles, ascending. Paid plans use token-level OHLCV (all pools); demo uses the token's deepest pool. */

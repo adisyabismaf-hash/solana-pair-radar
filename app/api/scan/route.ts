@@ -25,14 +25,16 @@ export async function GET(req: Request) {
     const excluded: { symbol: string; reason: string }[] = [];
     let source = 'mock';
     let discovery: DiscoveryStats | null = null;
+    const rankOf = new Map<string, number | null>();
     if (mock) {
       tokens = sampleTokens(hours);
     } else {
       const c = config();
-      // Pages above 10 need the Analyst plan; 10 pages = 200 pools is plenty for both.
-      const found = await discoverTokens({ maxPages: 10, minLiquidityUsd, minPoolAgeDays: 14, maxTokens, skipMajors });
+      // ~2 discovery calls + 1 pool lookup per 30 coins + 1 OHLCV call per token: fits the Demo limit (~30/min).
+      const found = await discoverTokens({ minLiquidityUsd, minPoolAgeDays: 14, maxTokens, skipMajors });
       discovery = found.stats;
       const cands = found.candidates;
+      for (const x of cands) rankOf.set(x.address, x.marketCapRank ?? null);
       const res = await mapLimit(cands, c.concurrency, (x) => hourlyCandles(x, hours));
       res.forEach((r, i) => {
         const x = cands[i];
@@ -50,7 +52,7 @@ export async function GET(req: Request) {
       mock,
       ohlcvSource: source,
       params: { minLiquidityUsd, maxTokens, hours, maxEmpty, skipMajors, settings },
-      tokens: tokens.map((t) => ({ address: t.address, symbol: t.symbol, name: t.name, liquidityUsd: t.liquidityUsd, volume24hUsd: t.volume24hUsd, bars: t.candles.length, lastPrice: t.candles.at(-1)?.close ?? null })),
+      tokens: tokens.map((t) => ({ address: t.address, symbol: t.symbol, name: t.name, liquidityUsd: t.liquidityUsd, volume24hUsd: t.volume24hUsd, marketCapRank: rankOf.get(t.address) ?? null, bars: t.candles.length, lastPrice: t.candles.at(-1)?.close ?? null })),
       excluded,
       discovery,
       pairCount: pairs.length,
