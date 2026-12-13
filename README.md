@@ -15,7 +15,7 @@ Spot traders on Solana who hold long-tail tokens and want to know *when one toke
 
 ## What it does
 
-1. **Builds a liquid universe**: pulls Solana's most traded pools from CoinGecko, keeps each token's deepest pool, drops stablecoins, pools younger than 14 days and pools below a liquidity floor you choose. The top of the list is mostly SOL against stablecoins, so it keeps paging (up to 10 pages, 200 pools) until it has enough distinct tokens, and shows how many pools each filter removed.
+1. **Builds a liquid universe**: pulls Solana's most traded pools from CoinGecko, keeps each token's deepest pool, drops stablecoins, pools younger than 14 days and pools below a liquidity floor you choose. The top of the list is mostly SOL against stablecoins, so it keeps paging (up to 10 pages, 200 pools) until it has enough distinct tokens, and shows how many pools each filter removed. **Skip majors** (on by default) also drops SOL and its staking tokens, BTC/ETH wrappers and bridged large caps (HYPE, ZEC, XRP and similar), so the pairs come from the long tail; the full list is `MAJORS` in `lib/coingecko.ts`. Untick it, or call `/api/scan?majors=1`, to include them.
 2. **Pulls hourly price history** for every token (up to ~41 days).
 3. **Tests every pair**:
    - hedge ratio β from `ln A = α + β·ln B` (OLS)

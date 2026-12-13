@@ -46,11 +46,21 @@ describe('coingecko client', () => {
     const cg = await import('../lib/coingecko');
     const { candidates: out, stats } = await cg.discoverTokens({ maxPages: 10, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10 });
     expect(out.map((x) => x.symbol)).toEqual(['SOL', 'TKN']);
-    expect(stats).toEqual({ pagesScanned: 1, poolsSeen: 4, thinPools: 1, youngPools: 1, stableSides: 1 }); // short page ends paging
+    expect(stats).toEqual({ pagesScanned: 1, poolsSeen: 4, thinPools: 1, youngPools: 1, stableSides: 1, majorSides: 0 }); // short page ends paging
     expect(out[0]).toMatchObject({ address: SOL, poolAddress: 'P1', liquidityUsd: 9_000_000 });
     expect(calls[0].url).toContain('https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools?');
     expect(calls[0].url).toContain('sort=h24_volume_usd_desc');
     expect(calls[0].headers['x-cg-pro-api-key']).toBe('test-key');
+  });
+
+  it('skipMajors drops SOL sides but keeps the long-tail token from a TKN/SOL pool', async () => {
+    process.env.COINGECKO_API_KEY = 'k';
+    const cg = await import('../lib/coingecko');
+    const { candidates, stats } = await cg.discoverTokens({ maxPages: 10, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10, skipMajors: true });
+    expect(candidates.map((x) => x.symbol)).toEqual(['TKN']);
+    expect(candidates[0]).toMatchObject({ poolAddress: 'P2', liquidityUsd: 400_000 });
+    expect(stats.majorSides).toBe(2); // SOL in P1 and P2 (P3, P4 are filtered before sides are read)
+    expect(cg.MAJORS.has('CBBTC') && cg.MAJORS.has('JITOSOL') && !cg.MAJORS.has('BONK')).toBe(true);
   });
 
   it('keeps paging past SOL/stable pools until enough tokens are found, and stops at maxPages', async () => {

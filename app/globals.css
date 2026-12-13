@@ -37,3 +37,4 @@ td.hot { color: var(--warn); font-weight: 600; }
 .banner { margin-top:16px; padding:10px 14px; border-radius:8px; background:#3a2a00; color:#ffd27a; border:1px solid var(--warn); font-weight:600; }
 .error { color: var(--bad); } .ok { color: var(--accent); }
 footer { margin-top: 32px; display:flex; gap:8px; flex-wrap:wrap; }
+.controls label.check { flex-direction:row; align-items:center; gap:6px; color:var(--text, inherit); font-size:13px; padding-bottom:8px; cursor:pointer; }

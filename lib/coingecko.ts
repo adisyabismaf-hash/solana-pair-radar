@@ -74,6 +74,15 @@ interface PoolsResponse { data: PoolItem[]; included?: TokenInc[] }
 interface OhlcvResponse { data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }
 
 const STABLES = new Set(['USDC', 'USDT', 'PYUSD', 'USDS', 'USDE', 'FDUSD', 'USDG', 'DAI', 'USD1', 'USDH', 'UXD', 'EURC', 'USDY', 'SUSD']);
+/**
+ * "Majors": SOL and its liquid-staking tokens, BTC/ETH wrappers, and large-cap coins bridged to Solana.
+ * Skipped by default so the scan looks at the long tail. Matched by symbol (upper case).
+ */
+export const MAJORS = new Set([
+  'SOL', 'WSOL', 'JITOSOL', 'MSOL', 'BSOL', 'JUPSOL', 'INF', 'BNSOL', 'HSOL', 'DSOL', 'VSOL', 'SSOL', 'PICOSOL',
+  'BTC', 'WBTC', 'CBBTC', 'TBTC', 'ZBTC', 'XBTC', 'ETH', 'WETH', 'CBETH', 'STETH', 'WSTETH',
+  'XRP', 'BNB', 'DOGE', 'ADA', 'TRX', 'LINK', 'AVAX', 'SUI', 'HYPE', 'ZEC', 'LTC', 'BCH', 'TON', 'DOT', 'NEAR', 'XLM',
+]);
 const addrOf = (id?: string) => (id ? id.replace(/^solana_/, '') : '');
 const num = (s: string | null | undefined) => (s == null ? NaN : Number(s));
 
@@ -83,18 +92,18 @@ export interface Candidate {
 }
 
 export interface DiscoveryStats {
-  pagesScanned: number; poolsSeen: number; thinPools: number; youngPools: number; stableSides: number;
+  pagesScanned: number; poolsSeen: number; thinPools: number; youngPools: number; stableSides: number; majorSides: number;
 }
 
 /**
  * Discover the token universe from Solana's most traded pools.
  * The top pools are dominated by SOL against stablecoins, so we page on (up to maxPages, 20 pools each)
  * until enough distinct non-stable tokens pass the filters. Each token keeps its deepest pool.
- * Stablecoins, thin pools and young pools are excluded; the counts are returned so the UI can show them.
+ * Stablecoins, thin pools and young pools are excluded (and majors, when skipMajors is set); the counts are returned so the UI can show them.
  */
-export async function discoverTokens(opts: { maxPages: number; minLiquidityUsd: number; minPoolAgeDays: number; maxTokens: number }): Promise<{ candidates: Candidate[]; stats: DiscoveryStats }> {
+export async function discoverTokens(opts: { maxPages: number; minLiquidityUsd: number; minPoolAgeDays: number; maxTokens: number; skipMajors?: boolean }): Promise<{ candidates: Candidate[]; stats: DiscoveryStats }> {
   const best = new Map<string, Candidate>();
-  const stats: DiscoveryStats = { pagesScanned: 0, poolsSeen: 0, thinPools: 0, youngPools: 0, stableSides: 0 };
+  const stats: DiscoveryStats = { pagesScanned: 0, poolsSeen: 0, thinPools: 0, youngPools: 0, stableSides: 0, majorSides: 0 };
   const now = Date.now();
   // A few spare tokens, because some will be dropped later for empty hours or failed candles.
   const target = opts.maxTokens + 3;
@@ -120,6 +129,7 @@ export async function discoverTokens(opts: { maxPages: number; minLiquidityUsd: 
         if (!id || !t) continue;
         const price = num(px);
         if (STABLES.has(t.symbol.toUpperCase()) || (price > 0.97 && price < 1.03)) { stats.stableSides++; continue; }
+        if (opts.skipMajors && MAJORS.has(t.symbol.toUpperCase())) { stats.majorSides++; continue; }
         const prev = best.get(id);
         if (!prev || reserve > prev.liquidityUsd) {
           best.set(id, {

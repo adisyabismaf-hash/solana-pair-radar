@@ -16,6 +16,7 @@ export async function GET(req: Request) {
   const maxTokens = clamp(param(q, 'maxTokens'), 4, 25, 14);
   const hours = clamp(param(q, 'hours'), 240, 1000, 720);
   const maxEmpty = clamp(param(q, 'maxEmpty'), 0, 0.9, 0.2);
+  const skipMajors = q.get('majors') !== '1'; // default: skip majors, scan the long tail
   const settings = { ...DEFAULT_SETTINGS, entryZ: clamp(param(q, 'entryZ'), 1, 4, DEFAULT_SETTINGS.entryZ) };
 
   const mock = process.env.MOCK_DATA === '1';
@@ -29,7 +30,7 @@ export async function GET(req: Request) {
     } else {
       const c = config();
       // Pages above 10 need the Analyst plan; 10 pages = 200 pools is plenty for both.
-      const found = await discoverTokens({ maxPages: 10, minLiquidityUsd, minPoolAgeDays: 14, maxTokens });
+      const found = await discoverTokens({ maxPages: 10, minLiquidityUsd, minPoolAgeDays: 14, maxTokens, skipMajors });
       discovery = found.stats;
       const cands = found.candidates;
       const res = await mapLimit(cands, c.concurrency, (x) => hourlyCandles(x, hours));
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
       generatedAt: new Date().toISOString(),
       mock,
       ohlcvSource: source,
-      params: { minLiquidityUsd, maxTokens, hours, maxEmpty, settings },
+      params: { minLiquidityUsd, maxTokens, hours, maxEmpty, skipMajors, settings },
       tokens: tokens.map((t) => ({ address: t.address, symbol: t.symbol, name: t.name, liquidityUsd: t.liquidityUsd, volume24hUsd: t.volume24hUsd, bars: t.candles.length, lastPrice: t.candles.at(-1)?.close ?? null })),
       excluded,
       discovery,
