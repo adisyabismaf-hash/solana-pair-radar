@@ -84,9 +84,17 @@ export function analyzePair(A: TokenSeries, B: TokenSeries, st: Settings = DEFAU
   if (beta <= 0) { ok = false; reasons.push(`Hedge ratio ${fmt(beta)} is not positive`); }
 
   let status: Status;
+  let btBlocked = false;
   if (!ok || !Number.isFinite(z)) status = 'skip';
   else if (Math.abs(z) >= st.stopZ) { status = 'stretched'; reasons.push(`|z| >= stop level ${st.stopZ}: relationship may be breaking`); }
-  else if (Math.abs(z) >= st.entryZ) status = 'signal';
+  else if (Math.abs(z) >= st.entryZ) {
+    // Only call it a signal when the same rule made money out of sample (after costs); otherwise it is just a stretch.
+    btBlocked = !(bt.n > 0 && bt.totalRet > 0);
+    if (btBlocked) reasons.push(bt.n > 0
+      ? `Past entry band, but the out-of-sample backtest lost money (${bt.n} trades, total ${(bt.totalRet * 100).toFixed(2)}%), so not a signal`
+      : 'Past entry band, but the out-of-sample backtest had no trades, so not a signal');
+    status = btBlocked ? 'watch' : 'signal';
+  }
   else status = 'watch';
 
   const rich = z > 0 ? A.symbol : B.symbol;
@@ -94,6 +102,7 @@ export function analyzePair(A: TokenSeries, B: TokenSeries, st: Settings = DEFAU
   const action =
     status === 'signal' ? `${rich} is rich vs ${cheap}: short ${rich} / long ${cheap} (hedge ${fmt(beta)}), exit near |z| ${st.exitZ}, stop at |z| ${st.stopZ}`
     : status === 'stretched' ? `Spread beyond stop (${fmt(z)}σ). Do not open; wait for it to normalise.`
+    : status === 'watch' && btBlocked ? `Past the entry band (${fmt(z)}σ), but this rule lost money in the out-of-sample check. No trade.`
     : status === 'watch' ? `Inside band (${fmt(z)}σ). No trade.`
     : 'Filtered out.';
   const longOnly = status === 'signal' ? `Holding ${rich}? Rotating into ${cheap} is the spot-only version.` : '';

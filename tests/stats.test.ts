@@ -121,6 +121,22 @@ describe('analyzePair', () => {
     }
     expect(analyzePair(mk('X', A), mk('Y', B))!.status).toBe('skip');
   });
+  it('only calls a pair a signal when its out-of-sample backtest made money', () => {
+    const run = (feeBps: number, phi: number) => {
+      const st = { ...DEFAULT_SETTINGS, entryZ: 0.3, feeBps };
+      let signals = 0, blocked = 0;
+      for (let seed = 1; seed <= 40; seed++) {
+        const { A, B } = synthPair(500, 1.1, phi, seed);
+        const r = analyzePair(mk('A', A), mk('B', B), st);
+        if (!r || r.status === 'skip' || r.status === 'stretched' || Math.abs(r.z) < st.entryZ) continue;
+        if (r.status === 'signal') { signals++; expect(r.backtest.n).toBeGreaterThan(0); expect(r.backtest.totalRet).toBeGreaterThan(0); }
+        else { blocked++; expect(r.status).toBe('watch'); expect(r.reasons.some((x) => x.includes('out-of-sample'))).toBe(true); expect(r.action).toContain('lost money'); }
+      }
+      return { signals, blocked };
+    };
+    expect(run(0, 0.85).signals).toBeGreaterThan(0);   // cheap, fast-reverting: backtest profits, signals allowed
+    expect(run(60, 0.9).blocked).toBeGreaterThan(0);   // costs eat the edge: past the band but downgraded to watch
+  });
   it('returns null when history is too short', () => {
     const { A, B } = synthPair(100, 1, 0.8);
     expect(analyzePair(mk('A', A), mk('B', B))).toBeNull();

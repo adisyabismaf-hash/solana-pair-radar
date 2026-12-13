@@ -22,7 +22,7 @@ Spot traders on Solana who hold long-tail tokens and want to know *when one toke
    - correlation of hourly log returns
    - mean-reversion **half-life** of the spread (AR(1) fit)
    - **rolling z-score** of the spread (72h window, past data only)
-4. **Labels each pair**: `signal` (|z| ≥ entry, filters pass), `watch`, `stretched` (|z| ≥ 3.5: possible break, do not open), `skip` (fails filters, with the reason shown).
+4. **Labels each pair**: `signal` (|z| ≥ entry, filters pass, **and** the same rule made money in the out-of-sample backtest after costs), `watch` (inside the band, or past it but the backtest lost money; the reason is shown), `stretched` (|z| ≥ 3.5: possible break, do not open), `skip` (fails filters, with the reason shown).
 5. **Out-of-sample check per pair**: β is fitted on the first 60% of history; trades are simulated only on the last 40% with rolling z (no look-ahead) and 30 bps per swap (4 swaps per round trip). Shows trades, win rate, average return and max drawdown. It is a sanity check, not a profit claim.
 6. **Onchain decision log**: connect a Solana wallet and record "I take this trade / I skip it / I closed it". The app writes a memo transaction with the pair, z-score, β and half-life at that moment. The log is read back **from Solana**, not from a database, and each entry shows whether the spread has since moved toward the mean.
 
