@@ -99,6 +99,13 @@ describe('coingecko client', () => {
     expect(cg.MAJORS.has('CBBTC') && cg.MAJORS.has('JITOSOL') && !cg.MAJORS.has('BONK')).toBe(true);
   });
 
+  it('treats dollar/euro-named yield tokens and gold tokens as stables', async () => {
+    const cg = await import('../lib/coingecko');
+    for (const [sym, px] of [['syrupUSDC', 1.13], ['sUSDai', 1.05], ['apxUSD', 1.0], ['PSTUSDC', 1.02], ['PAXG', 4100], ['USDC', 1]] as const) expect(cg.isStable(sym, px)).toBe(true);
+    for (const [sym, px] of [['RAY', 1.5], ['JUP', 0.4], ['PUMP', 0.004]] as const) expect(cg.isStable(sym, px)).toBe(false);
+    expect(cg.MAJORS.has('FBTC')).toBe(true);
+  });
+
   it('looks up at most 30 mints per tokens/multi call and stops once it has enough tokens', async () => {
     process.env.COINGECKO_API_KEY = 'k';
     process.env.COINGECKO_PLAN = 'demo';

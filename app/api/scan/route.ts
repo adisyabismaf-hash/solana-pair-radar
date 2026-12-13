@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { config, discoverTokens, hourlyCandles, mapLimit, apiCallCount, type DiscoveryStats } from '@/lib/coingecko';
 import { DEFAULT_SETTINGS, scanPairs, type TokenSeries } from '@/lib/pairs';
+import { logReturns, std } from '@/lib/stats';
+
+/** Hourly log-return std below this (~0.25%/h, ~23%/yr) means a pegged or yield token, not a tradable long-tail coin. */
+const MIN_HOURLY_VOL = 0.0025;
 import { sampleTokens } from '@/lib/sample';
 
 export const dynamic = 'force-dynamic';
@@ -42,6 +46,8 @@ export async function GET(req: Request) {
         const { candles, emptyRatio } = r.value;
         source = r.value.source;
         if (emptyRatio > maxEmpty) { excluded.push({ symbol: x.symbol, reason: `${Math.round(emptyRatio * 100)}% of hours had no trades` }); return; }
+        const vol = std(logReturns(candles.map((k) => k.close)));
+        if (!(vol >= MIN_HOURLY_VOL)) { excluded.push({ symbol: x.symbol, reason: `price barely moves (${(vol * 100).toFixed(2)}%/h), likely pegged or yield-bearing` }); return; }
         if (tokens.length >= maxTokens) return;
         tokens.push({ address: x.address, symbol: x.symbol, name: x.name, liquidityUsd: x.liquidityUsd, volume24hUsd: x.volume24hUsd, poolAddress: x.poolAddress, candles });
       });

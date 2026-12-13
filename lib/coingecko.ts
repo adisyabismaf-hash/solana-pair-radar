@@ -71,14 +71,25 @@ interface PoolItem {
 }
 interface OhlcvResponse { data: { attributes: { ohlcv_list: [number, number, number, number, number, number][] } } }
 
-const STABLES = new Set(['USDC', 'USDT', 'PYUSD', 'USDS', 'USDE', 'FDUSD', 'USDG', 'DAI', 'USD1', 'USDH', 'UXD', 'EURC', 'USDY', 'SUSD']);
+const STABLES = new Set(['USDC', 'USDT', 'PYUSD', 'USDS', 'USDE', 'FDUSD', 'USDG', 'DAI', 'USD1', 'USDH', 'UXD', 'EURC', 'USDY', 'SUSD',
+  // Gold-backed tokens: pegged to an outside price, not a crypto market.
+  'PAXG', 'XAUT', 'XAUM', 'KAU']);
+/**
+ * Pegged or yield-bearing dollar tokens (syrupUSDC, sUSDai, apxUSD, PSTUSDC...) sit just above $1 and slip past the
+ * price band, so any symbol containing USD/EUR is treated as a stablecoin too. Anything else that barely moves is
+ * caught later by the volatility floor in the scan route.
+ */
+export const isStable = (symbol: string, price: number) => {
+  const s = symbol.toUpperCase();
+  return STABLES.has(s) || /USD|EUR/.test(s) || (price > 0.97 && price < 1.03);
+};
 /**
  * "Majors": SOL and its liquid-staking tokens, BTC/ETH wrappers, and large-cap coins bridged to Solana.
  * Skipped by default so the scan looks at the long tail. Matched by symbol (upper case).
  */
 export const MAJORS = new Set([
   'SOL', 'WSOL', 'JITOSOL', 'MSOL', 'BSOL', 'JUPSOL', 'INF', 'BNSOL', 'HSOL', 'DSOL', 'VSOL', 'SSOL', 'PICOSOL',
-  'BTC', 'WBTC', 'CBBTC', 'TBTC', 'ZBTC', 'XBTC', 'ETH', 'WETH', 'CBETH', 'STETH', 'WSTETH',
+  'BTC', 'WBTC', 'CBBTC', 'TBTC', 'ZBTC', 'XBTC', 'FBTC', 'LBTC', 'ETH', 'WETH', 'CBETH', 'STETH', 'WSTETH',
   'XRP', 'BNB', 'DOGE', 'ADA', 'TRX', 'LINK', 'AVAX', 'SUI', 'HYPE', 'ZEC', 'LTC', 'BCH', 'TON', 'DOT', 'NEAR', 'XLM',
 ]);
 const addrOf = (id?: string) => (id ? id.replace(/^solana_/, '') : '');
@@ -135,7 +146,7 @@ export async function discoverTokens(opts: { minLiquidityUsd: number; minPoolAge
     stats.coinsListed++;
     const sym = coin.symbol.toUpperCase();
     const price = coin.current_price ?? 0;
-    if (STABLES.has(sym) || (price > 0.97 && price < 1.03)) { stats.stables++; continue; }
+    if (isStable(sym, price)) { stats.stables++; continue; }
     if (opts.skipMajors && MAJORS.has(sym)) { stats.majors++; continue; }
     const mint = mintOf.get(coin.id);
     if (!mint) { stats.noSolanaMint++; continue; }
