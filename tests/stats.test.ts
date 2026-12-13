@@ -149,7 +149,7 @@ describe('spread', () => {
   });
 });
 
-import { encodeDecision, parseDecision } from '../lib/memo';
+import { encodeDecision, matchTrades, parseDecision, type LoggedDecision } from '../lib/memo';
 describe('memo decision log', () => {
   const rec = { d: 'enter' as const, a: 'JUP', am: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', b: 'SOL', bm: 'So11111111111111111111111111111111111111112', z: 2.31, beta: 1.2, hl: 8.5, t: 1765590000 };
   it('round-trips through the RPC memo format', () => {
@@ -161,5 +161,31 @@ describe('memo decision log', () => {
     expect(parseDecision(`[5] hello; [${s.length}] ${s}`)).toMatchObject({ a: 'JUP' });
     expect(parseDecision('[11] {"app":"X"}')).toBeNull();
     expect(parseDecision(null)).toBeNull();
+  });
+});
+
+describe('trade results (enter -> exit)', () => {
+  const rec = (d: 'enter' | 'skip' | 'exit', z: number, t: number, am = 'MA', bm = 'MB') =>
+    ({ sig: `${d}${t}`, blockTime: t, rec: { v: 1, app: 'SPR1', d, a: am, am, b: bm, bm, z, beta: 1, hl: 10, t } }) as LoggedDecision;
+  it('measures how much of the gap closed', () => {
+    const r = matchTrades([rec('exit', 0.4, 20), rec('enter', 2.0, 10)]).get('exit20')!;
+    expect(r.enterSig).toBe('enter10');
+    expect(r.closedPct).toBeCloseTo(80, 6);
+    expect(r.verdict).toBe('closed');
+  });
+  it('flags a widening gap and a flat one', () => {
+    expect(matchTrades([rec('enter', -2, 1), rec('exit', -3, 2)]).get('exit2')!.verdict).toBe('widened');
+    expect(matchTrades([rec('enter', 2.14, 1), rec('exit', 2.14, 2)]).get('exit2')!.verdict).toBe('flat');
+  });
+  it('handles the pair logged in the opposite order and crossing the mean', () => {
+    const r = matchTrades([rec('enter', 2, 1, 'MA', 'MB'), rec('exit', 0.5, 2, 'MB', 'MA')]).get('exit2')!;
+    expect(r.zIn).toBe(-2);
+    expect(r.closedPct).toBeCloseTo(125, 6); // went from -2 through 0 to +0.5
+  });
+  it('ignores skips, other pairs, and does not reuse an enter', () => {
+    const m = matchTrades([rec('enter', 2, 1), rec('skip', 2, 2), rec('exit', 1, 3), rec('exit', 0, 4), rec('exit', 1, 5, 'MX', 'MY')]);
+    expect(m.get('exit3')!.closedPct).toBeCloseTo(50, 6);
+    expect(m.has('exit4')).toBe(false);
+    expect(m.has('exit5')).toBe(false);
   });
 });

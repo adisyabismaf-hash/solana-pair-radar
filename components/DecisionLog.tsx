@@ -1,11 +1,13 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
-import { explorerTx, parseDecision, type DecisionRecord } from '@/lib/memo';
+import { explorerTx, matchTrades, parseDecision, type DecisionRecord } from '@/lib/memo';
 import { CLUSTER } from './Providers';
 import type { PairResult } from './types';
 
 interface Entry { sig: string; rec: DecisionRecord; blockTime: number | null }
+
+const fmtZ = (z: number) => (z >= 0 ? '' : '\u2212') + Math.abs(z).toFixed(2);
 
 /** Reads this wallet's decision memos back from Solana and compares them with the current scan. */
 export default function DecisionLog({ pairs, refreshKey }: { pairs: PairResult[]; refreshKey: number }) {
@@ -36,6 +38,8 @@ export default function DecisionLog({ pairs, refreshKey }: { pairs: PairResult[]
 
   if (!publicKey) return <p className="muted">Connect a wallet to see your onchain decision log.</p>;
 
+  const results = matchTrades(rows);
+
   const findNow = (r: DecisionRecord) =>
     pairs.find((p) => (p.a.address === r.am && p.b.address === r.bm) || (p.a.address === r.bm && p.b.address === r.am));
 
@@ -47,8 +51,8 @@ export default function DecisionLog({ pairs, refreshKey }: { pairs: PairResult[]
       </div>
       {err && <p className="error">{err}</p>}
       {rows.length > 0 && (
-        <table className="table">
-          <thead><tr><th>When (UTC)</th><th>Pair</th><th>Decision</th><th>z then</th><th>z now</th><th>Since then</th><th>Tx</th></tr></thead>
+        <div className="scroll-x"><table className="table">
+          <thead><tr><th>When (UTC)</th><th>Pair</th><th>Decision</th><th>z then</th><th>z now</th><th>Since then</th><th>Trade result</th><th>Tx</th></tr></thead>
           <tbody>
             {rows.map(({ sig, rec, blockTime }) => {
               const now = findNow(rec);
@@ -67,12 +71,25 @@ export default function DecisionLog({ pairs, refreshKey }: { pairs: PairResult[]
                   <td>{rec.z.toFixed(2)}</td>
                   <td>{zNow === null ? '–' : zNow.toFixed(2)}</td>
                   <td>{verdict}</td>
+                  <td>{(() => {
+                    if (rec.d !== 'exit') return <span className="muted">–</span>;
+                    const r = results.get(sig);
+                    if (!r) return <span className="muted">No matching Enter</span>;
+                    const label = r.verdict === 'closed' ? `Gap closed ${Math.round(r.closedPct)}%`
+                      : r.verdict === 'widened' ? `Gap widened ${Math.round(-r.closedPct)}%` : 'Flat, gap unchanged';
+                    return (
+                      <span title={`z at enter ${fmtZ(r.zIn)}, z at exit ${fmtZ(r.zOut)}`}>
+                        <span className="muted">z {fmtZ(r.zIn)} → {fmtZ(r.zOut)}</span>{' '}
+                        <span className={`pill result-${r.verdict}`}>{label}</span>
+                      </span>
+                    );
+                  })()}</td>
                   <td><a href={explorerTx(sig, CLUSTER)} target="_blank" rel="noopener noreferrer">{sig.slice(0, 8)}…</a></td>
                 </tr>
               );
             })}
           </tbody>
-        </table>
+        </table></div>
       )}
     </div>
   );

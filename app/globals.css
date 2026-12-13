@@ -142,6 +142,9 @@ select:focus-visible, .btn:focus-visible, .tab:focus-visible, .switch input:focu
 .pill.stretched, .pill.exit { color: var(--warning); border-color: rgba(251, 179, 21, 0.45); background: rgba(251, 179, 21, 0.08); }
 .pill.watch { color: var(--info); border-color: rgba(51, 140, 237, 0.45); background: rgba(51, 140, 237, 0.08); }
 .pill.skip { color: var(--text-3); }
+.pill.result-closed { color: var(--good); border-color: rgba(83, 197, 86, 0.45); background: rgba(83, 197, 86, 0.1); text-transform: none; }
+.pill.result-widened { color: var(--critical); border-color: rgba(220, 60, 61, 0.45); background: rgba(220, 60, 61, 0.08); text-transform: none; }
+.pill.result-flat { color: var(--text-2); text-transform: none; }
 .pill.lg { font-size: 13px; padding: 5px 12px 5px 9px; }
 .pill.lg .icon { width: 14px; height: 14px; }
 

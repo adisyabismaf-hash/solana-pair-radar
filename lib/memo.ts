@@ -62,3 +62,42 @@ export function explorerTx(sig: string, cluster: string) {
   const c = cluster === 'mainnet-beta' ? '' : `?cluster=${cluster}`;
   return `https://explorer.solana.com/tx/${sig}${c}`;
 }
+
+export interface TradeResult {
+  enterSig: string;
+  zIn: number;  // z at entry, oriented like the exit record (A/B order of the exit)
+  zOut: number; // z at exit
+  closedPct: number; // share of the entry gap that closed, along the entry direction (>100% = crossed the mean)
+  verdict: 'closed' | 'widened' | 'flat';
+}
+
+export interface LoggedDecision { sig: string; rec: DecisionRecord; blockTime: number | null }
+
+const samePair = (x: DecisionRecord, y: DecisionRecord) =>
+  (x.am === y.am && x.bm === y.bm) || (x.am === y.bm && x.bm === y.am);
+
+/**
+ * For every "exit", find the latest earlier "enter" on the same pair (either A/B order) and
+ * measure how much of the entry gap closed. Uses only the z values stored in the memos.
+ * Entries are matched one-to-one: an enter that already has an exit is not reused.
+ */
+export function matchTrades(entries: LoggedDecision[], flatBand = 5): Map<string, TradeResult> {
+  const time = (e: LoggedDecision) => e.blockTime ?? e.rec.t;
+  const sorted = [...entries].sort((x, y) => time(x) - time(y)); // oldest first
+  const open: LoggedDecision[] = [];
+  const out = new Map<string, TradeResult>();
+  for (const e of sorted) {
+    if (e.rec.d === 'enter') { open.push(e); continue; }
+    if (e.rec.d !== 'exit') continue;
+    let idx = -1;
+    for (let i = open.length - 1; i >= 0; i--) if (samePair(open[i].rec, e.rec)) { idx = i; break; }
+    if (idx < 0) continue;
+    const ent = open.splice(idx, 1)[0];
+    const zIn = ent.rec.am === e.rec.am ? ent.rec.z : -ent.rec.z;
+    const zOut = e.rec.z;
+    const closedPct = zIn === 0 ? 0 : ((zIn - zOut) / zIn) * 100;
+    const verdict = closedPct >= flatBand ? 'closed' : closedPct <= -flatBand ? 'widened' : 'flat';
+    out.set(e.sig, { enterSig: ent.sig, zIn, zOut, closedPct, verdict });
+  }
+  return out;
+}
