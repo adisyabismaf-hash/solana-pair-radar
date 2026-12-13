@@ -108,7 +108,7 @@ select:focus-visible, .btn:focus-visible, .tab:focus-visible, .switch input:focu
 .error-box .icon { color: var(--critical); }
 
 /* Layout */
-.layout { display: grid; grid-template-columns: minmax(340px, 0.9fr) 1.6fr; gap: 16px; margin-top: 16px; align-items: start; }
+.layout { display: grid; grid-template-columns: minmax(380px, 1fr) 1.5fr; gap: 16px; margin-top: 16px; align-items: start; }
 .sticky { position: sticky; top: 16px; }
 @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } .sticky { position: static; } }
 
@@ -125,7 +125,7 @@ select:focus-visible, .btn:focus-visible, .tab:focus-visible, .switch input:focu
 .pair-row.sel { background: var(--surface-2); border-color: var(--border-strong); }
 .pair-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sep { color: var(--text-3); margin: 0 4px; font-weight: 400; }
-.pair-meta { color: var(--text-3); font-size: 12px; }
+.pair-meta { color: var(--text-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list-head { padding: 0 10px 6px; color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
 .pair-row > :last-child, .list-head > :last-child { justify-self: end; }
 @media (max-width: 420px) { .pair-row, .list-head { grid-template-columns: minmax(0, 1fr) 92px 92px; } }

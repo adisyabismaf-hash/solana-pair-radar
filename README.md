@@ -7,7 +7,7 @@ Long Tail hackathon (CoinGecko API x Superteam Earn) · Track: **Trading & Finan
 - Live app: https://solana-pair-radar.vercel.app
 - Demo video (≤ 3 min): `<add YouTube/Loom/X link>`
 
-![screenshot](docs/screenshots/overview.png)
+![Solana Pair Radar overview](docs/screenshots/overview.png)
 
 ## Who it is for
 
@@ -52,6 +52,16 @@ CoinGecko data drives every number in the app. Onchain network ID: `solana`.
 - **Signed transaction**: each decision is a transaction to the SPL Memo program (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`), signed by the user, containing a compact JSON record (`app: "SPR1"`, pair mints, z, β, half-life, time). No tokens move.
 - **Reading back**: the log uses `getSignaturesForAddress` on the user's wallet and parses our memos, so the track record is public, timestamped and cannot be edited afterwards.
 - Default cluster is **devnet** (free). Set `NEXT_PUBLIC_SOLANA_CLUSTER=mainnet-beta` for mainnet (costs a normal transaction fee).
+
+## Screenshots
+
+Pair detail: rolling z-score with shaded exit, entry and stop zones, hover readout, and the plain-language action.
+
+![Pair detail with z-score chart](docs/screenshots/pair-detail.png)
+
+Universe: which tokens made the cut, their CoinGecko market-cap rank and deepest Solana pool, plus how many coins each filter removed.
+
+![Universe and exclusions](docs/screenshots/universe.png)
 
 ## Setup
 
