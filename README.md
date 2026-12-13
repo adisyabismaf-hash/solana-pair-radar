@@ -5,7 +5,7 @@
 Long Tail hackathon (CoinGecko API x Superteam Earn) · Track: **Trading & Financial Markets**
 
 - Live app: https://solana-pair-radar.vercel.app
-- Demo video (≤ 3 min): https://youtu.be/E6lHnhFeeUU
+- Demo video (≤ 3 min): https://youtu.be/Fajz8-tGFgc
 
 ![Solana Pair Radar overview](docs/screenshots/overview.png)
 
