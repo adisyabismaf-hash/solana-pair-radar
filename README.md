@@ -43,7 +43,7 @@ CoinGecko data drives every number in the app. Onchain network ID: `solana`.
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?token={address}&…` (Demo-key fallback) | Same, from the token's deepest pool |
 
 - `include_empty_intervals=true` lets us measure how many hours had **no trades**; tokens above 20% empty hours are excluded (thin long-tail tokens produce fake-looking stability).
-- Responses are cached for 10 minutes server-side; 429s are retried with back-off. One full scan of 14 tokens is about 17 API calls.
+- Responses are cached for 10 minutes server-side; 429s are retried with back-off. One full scan of 14 tokens is about 21 API calls (the UI shows the exact count), plus up to 7 category calls when their 6h cache is cold.
 - The API key stays on the server (Next.js route handler). It is never sent to the browser and never appears in error messages.
 - Attribution "Data by CoinGecko API" is shown next to every dataset.
 
