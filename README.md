@@ -15,7 +15,7 @@ Spot traders on Solana who hold long-tail tokens and want to know *when one toke
 
 ## What it does
 
-1. **Builds a long-tail universe**: takes CoinGecko's Solana Ecosystem category ranked by market cap, maps each coin to its Solana mint, drops stablecoins and (with **Skip majors**, on by default) SOL and its staking tokens, BTC/ETH wrappers and bridged large caps (HYPE, ZEC, XRP and similar; full list in `MAJORS` in `lib/coingecko.ts`). It then looks up each token's deepest Solana pool and keeps it only if that pool is above the liquidity floor you choose and at least 14 days old. Ranking by market cap rather than 24h volume matters: the top of the volume list is mostly thin, days-old memecoin pools (in one live scan, 155 of the top 200 pools had under $100k liquidity). The UI shows how many coins each filter removed. Untick Skip majors, or call `/api/scan?majors=1`, to include majors.
+1. **Builds a long-tail universe**: takes CoinGecko's Solana Ecosystem category ranked by market cap, maps each coin to its Solana mint, drops stablecoins and (with **Skip majors**, on by default) SOL and its staking tokens, BTC/ETH wrappers and bridged large caps (HYPE, ZEC, XRP and similar; full list in `MAJORS` in `lib/coingecko.ts`). It also drops tokens whose price follows something outside Solana's market: tokenized stocks (e.g. NVDAx), tokenized products, liquid-staking, LP and yield-bearing tokens, found through CoinGecko's own categories, with a name check as backstop (e.g. ONyc, a tokenized reinsurance note). It then looks up each token's deepest Solana pool and keeps it only if that pool is above the liquidity floor you choose and at least 14 days old. Ranking by market cap rather than 24h volume matters: the top of the volume list is mostly thin, days-old memecoin pools (in one live scan, 155 of the top 200 pools had under $100k liquidity). The UI shows how many coins each filter removed. Untick Skip majors, or call `/api/scan?majors=1`, to include majors.
 2. **Pulls hourly price history** for every token (up to ~41 days).
 3. **Tests every pair**:
    - hedge ratio β from `ln A = α + β·ln B` (OLS)
@@ -36,6 +36,8 @@ CoinGecko data drives every number in the app. Onchain network ID: `solana`.
 |---|---|
 | `GET /coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250` | Candidate coins, ranked by market cap |
 | `GET /coins/list?include_platform=true` | Each coin's Solana mint address |
+| `GET /coins/categories/list` | Finds the tokenized-asset, liquid-staking, LP and yield-bearing categories (cached 24h) |
+| `GET /coins/markets?category=<one of those>&per_page=250` | Coin ids to drop from the universe (cached 6h) |
 | `GET /onchain/networks/solana/tokens/multi/{mints}?include=top_pools` (30 mints per call) | Each token's top pools: liquidity (`reserve_in_usd`), pool age (`pool_created_at`), pool address |
 | `GET /onchain/networks/solana/tokens/{address}/ohlcv/hour?limit=…&include_empty_intervals=true` (Analyst plan) | Hourly USD closes per token, aggregated across pools |
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?token={address}&…` (Demo-key fallback) | Same, from the token's deepest pool |
@@ -73,7 +75,7 @@ cd solana-pair-radar
 npm install
 cp .env.example .env.local   # then put your CoinGecko key in .env.local
 npm run dev                  # http://localhost:3000
-npm test                     # 23 unit tests (stats, backtest, memo, API client)
+npm test                     # 25 unit tests (stats, backtest, memo, API client)
 ```
 
 UI without a key (synthetic data, clearly bannered): `MOCK_DATA=1 npm run dev`.

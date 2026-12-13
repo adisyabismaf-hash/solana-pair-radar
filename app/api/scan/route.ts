@@ -34,7 +34,8 @@ export async function GET(req: Request) {
       tokens = sampleTokens(hours);
     } else {
       const c = config();
-      // ~2 discovery calls + 1 pool lookup per 30 coins + 1 OHLCV call per token: fits the Demo limit (~30/min).
+      // ~2 discovery calls (+ up to 7 category calls, cached for hours) + 1 pool lookup per 30 coins + 1 OHLCV call per token.
+      // On a cold cache this can brush the Demo limit (~30/min); 429s are retried with backoff.
       const found = await discoverTokens({ minLiquidityUsd, minPoolAgeDays: 14, maxTokens, skipMajors });
       discovery = found.stats;
       const cands = found.candidates;

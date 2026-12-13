@@ -27,7 +27,7 @@ const cache = new Map<string, { at: number; data: unknown }>();
 let callsThisProcess = 0;
 export const apiCallCount = () => callsThisProcess;
 
-async function get<T>(path: string, params: Record<string, string | number | boolean> = {}): Promise<T> {
+async function get<T>(path: string, params: Record<string, string | number | boolean> = {}, opts: { revalidateSec?: number } = {}): Promise<T> {
   const c = config();
   if (!c.key) throw new Error('COINGECKO_API_KEY is not set');
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
@@ -39,7 +39,8 @@ async function get<T>(path: string, params: Record<string, string | number | boo
     callsThisProcess++;
     const res = await fetch(url, {
       headers: { accept: 'application/json', [c.header]: c.key },
-      cache: 'no-store',
+      // Slow-changing lists (category membership) may use Next's data cache; prices never do.
+      ...(opts.revalidateSec ? { next: { revalidate: opts.revalidateSec } } : { cache: 'no-store' as const }),
       signal: AbortSignal.timeout(20_000),
     });
     if (res.status === 429) {
@@ -105,6 +106,33 @@ export interface Candidate {
 export interface DiscoveryStats {
   coinsListed: number; noSolanaMint: number; stables: number; majors: number;
   noPool: number; thinPools: number; youngPools: number; poolLookups: number;
+  /** Tokenized stocks and other assets, LP, staking and yield-bearing tokens: their price follows something outside Solana's market. */
+  notLongTail: number; notLongTailSymbols: string[];
+}
+
+/**
+ * CoinGecko categories whose tokens are not long-tail crypto: their price tracks a stock, a loan book,
+ * a basket or a staked asset. Matched by category name from /coins/categories/list, so no slug is guessed.
+ */
+// Not the broad "Real World Assets (RWA)" tag: it also holds RWA protocols' own governance tokens, which trade like any long-tail coin.
+export const NOT_LONG_TAIL_CATEGORIES = [/^tokeni[sz]ed (stocks?|products|assets)$/i, /^liquid (re)?staking tokens?$/i, /^lp tokens?$/i, /^yield[- ]bearing/i];
+/** Backstop when a coin is not tagged: names that say what the token is. */
+export const NOT_LONG_TAIL_NAME = /tokeni[sz]ed|xstock|\bstock\b|reinsurance|treasur(y|ies)|liquidity provider|\bLP token|\bstaked\b/i;
+
+interface CategoryItem { category_id: string; name: string }
+
+/** Coin ids in the not-long-tail categories (top 250 of each by market cap). Failures only weaken the filter, never the scan. */
+async function notLongTailIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  try {
+    const cats = await get<CategoryItem[]>('/coins/categories/list', {}, { revalidateSec: 86_400 });
+    if (!Array.isArray(cats)) return ids;
+    const picked = cats.filter((c) => NOT_LONG_TAIL_CATEGORIES.some((re) => re.test(c.name?.trim() ?? ''))).slice(0, 6);
+    const res = await Promise.allSettled(picked.map((c) =>
+      get<MarketCoin[]>('/coins/markets', { vs_currency: 'usd', category: c.category_id, order: 'market_cap_desc', per_page: 250, page: 1 }, { revalidateSec: 21_600 })));
+    for (const r of res) if (r.status === 'fulfilled' && Array.isArray(r.value)) for (const c of r.value) ids.add(c.id);
+  } catch { /* fall back to the name rule */ }
+  return ids;
 }
 
 interface MarketCoin { id: string; symbol: string; name: string; current_price: number | null; market_cap: number | null; market_cap_rank: number | null; total_volume: number | null }
@@ -121,23 +149,25 @@ const MULTI_BATCH = 30;
  * Finds long-tail Solana tokens:
  * 1. CoinGecko's "Solana Ecosystem" category ranked by market cap (/coins/markets),
  * 2. mapped to their Solana mint via /coins/list?include_platform=true,
- * 3. minus stablecoins and (optionally) majors,
+ * 3. minus stablecoins, (optionally) majors, and RWA / tokenized-stock / LP / staking tokens,
  * 4. each token's deepest pool from /onchain/networks/solana/tokens/multi?include=top_pools,
  *    kept only if that pool is above the liquidity floor and at least minPoolAgeDays old.
  * Ranking by market cap (not 24h volume) avoids the thin, days-old memecoin pools that dominate the
  * volume list. Counts for each filter are returned so the UI can show them.
  */
 export async function discoverTokens(opts: { minLiquidityUsd: number; minPoolAgeDays: number; maxTokens: number; skipMajors?: boolean; maxLookups?: number }): Promise<{ candidates: Candidate[]; stats: DiscoveryStats }> {
-  const stats: DiscoveryStats = { coinsListed: 0, noSolanaMint: 0, stables: 0, majors: 0, noPool: 0, thinPools: 0, youngPools: 0, poolLookups: 0 };
+  const stats: DiscoveryStats = { coinsListed: 0, noSolanaMint: 0, stables: 0, majors: 0, noPool: 0, thinPools: 0, youngPools: 0, poolLookups: 0, notLongTail: 0, notLongTailSymbols: [] };
   const now = Date.now();
   // A few spare tokens, because some will be dropped later for empty hours or failed candles.
   const target = opts.maxTokens + 3;
   const maxLookups = opts.maxLookups ?? 120;
 
+  const nonLongTail = notLongTailIds();
   const [markets, list] = await Promise.all([
     get<MarketCoin[]>('/coins/markets', { vs_currency: 'usd', category: 'solana-ecosystem', order: 'market_cap_desc', per_page: 250, page: 1 }),
     get<ListedCoin[]>('/coins/list', { include_platform: true }),
   ]);
+  const skipIds = await nonLongTail;
   const mintOf = new Map(list.map((c) => [c.id, c.platforms?.[NETWORK] ?? null]));
 
   const queue: { mint: string; coin: MarketCoin }[] = [];
@@ -148,6 +178,11 @@ export async function discoverTokens(opts: { minLiquidityUsd: number; minPoolAge
     const price = coin.current_price ?? 0;
     if (isStable(sym, price)) { stats.stables++; continue; }
     if (opts.skipMajors && MAJORS.has(sym)) { stats.majors++; continue; }
+    if (skipIds.has(coin.id) || NOT_LONG_TAIL_NAME.test(coin.name ?? '')) {
+      stats.notLongTail++;
+      if (stats.notLongTailSymbols.length < 12) stats.notLongTailSymbols.push(sym);
+      continue;
+    }
     const mint = mintOf.get(coin.id);
     if (!mint) { stats.noSolanaMint++; continue; }
     if (seen.has(mint)) continue;

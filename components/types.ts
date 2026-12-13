@@ -6,7 +6,7 @@ export interface ScanResponse {
   params: { minLiquidityUsd: number; maxTokens: number; hours: number; maxEmpty: number; skipMajors: boolean; settings: Settings };
   tokens: { address: string; symbol: string; name: string; liquidityUsd: number; volume24hUsd: number; marketCapRank: number | null; bars: number; lastPrice: number | null }[];
   excluded: { symbol: string; reason: string }[];
-  discovery: { coinsListed: number; noSolanaMint: number; stables: number; majors: number; noPool: number; thinPools: number; youngPools: number; poolLookups: number } | null;
+  discovery: { coinsListed: number; noSolanaMint: number; stables: number; majors: number; noPool: number; thinPools: number; youngPools: number; poolLookups: number; notLongTail?: number; notLongTailSymbols?: string[] } | null;
   pairCount: number;
   pairs: PairResult[];
   apiCalls: number;

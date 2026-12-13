@@ -78,7 +78,7 @@ describe('coingecko client', () => {
     const { candidates, stats } = await cg.discoverTokens({ minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10, skipMajors: true });
     expect(candidates.map((x) => x.symbol)).toEqual(['Bonk', '$WIF']);
     expect(candidates[0]).toMatchObject({ address: BONK, poolAddress: 'B2', liquidityUsd: 4_000_000, marketCapRank: 70 });
-    expect(stats).toEqual({ coinsListed: 7, noSolanaMint: 1, stables: 1, majors: 1, noPool: 0, thinPools: 1, youngPools: 1, poolLookups: 4 });
+    expect(stats).toEqual({ coinsListed: 7, noSolanaMint: 1, stables: 1, majors: 1, noPool: 0, thinPools: 1, youngPools: 1, poolLookups: 4, notLongTail: 0, notLongTailSymbols: [] });
     const m = urls.find((u) => u.includes('/coins/markets'))!;
     expect(m).toContain('https://pro-api.coingecko.com/api/v3/coins/markets?');
     expect(m).toContain('category=solana-ecosystem');
@@ -87,6 +87,52 @@ describe('coingecko client', () => {
     const t = urls.find((u) => u.includes('/tokens/multi/'))!;
     expect(t).toContain(`/onchain/networks/solana/tokens/multi/${BONK},${WIF},TINY,FRESH?include=top_pools`);
     expect(calls[0].headers['x-cg-pro-api-key']).toBe('test-key');
+  });
+
+  it('drops tokenized stocks, LP, staking and yield tokens by CoinGecko category, with a name backstop', async () => {
+    process.env.COINGECKO_API_KEY = 'k';
+    const extra = [
+      { id: 'nvidia-xstock', symbol: 'nvdax', name: 'NVIDIA xStock', current_price: 180, market_cap: 1e8, market_cap_rank: 190, total_volume: 1 },
+      { id: 'hastra-prime', symbol: 'prime', name: 'Hastra PRIME', current_price: 1.08, market_cap: 1e8, market_cap_rank: null, total_volume: 1 },
+      { id: 'onyc', symbol: 'onyc', name: 'OnRe Tokenized Reinsurance', current_price: 1.05, market_cap: 1e8, market_cap_rank: 123, total_volume: 1 },
+    ];
+    const cats = [
+      { category_id: 'tokenized-stock', name: 'Tokenized Stock' }, { category_id: 'liquid-staking-tokens', name: 'Liquid Staking Tokens' },
+      { category_id: 'lp-tokens', name: 'LP Tokens' }, { category_id: 'meme-token', name: 'Meme' }, { category_id: 'real-world-assets-rwa', name: 'Real World Assets (RWA)' },
+    ];
+    const byCat: Record<string, { id: string }[]> = { 'tokenized-stock': [{ id: 'nvidia-xstock' }], 'liquid-staking-tokens': [{ id: 'hastra-prime' }], 'lp-tokens': [], 'meme-token': [{ id: 'bonk' }], 'real-world-assets-rwa': [{ id: 'dogwifcoin' }] };
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
+      const u = new URL(url);
+      let body: unknown = {};
+      if (u.pathname.endsWith('/coins/categories/list')) body = cats;
+      else if (u.pathname.endsWith('/coins/markets')) body = u.searchParams.get('category') === 'solana-ecosystem' ? [...markets, ...extra] : byCat[u.searchParams.get('category')!] ?? [];
+      else if (u.pathname.endsWith('/coins/list')) body = list;
+      else if (u.pathname.includes('/tokens/multi/')) body = multi;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    const cg = await import('../lib/coingecko');
+    const { candidates, stats } = await cg.discoverTokens({ minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10, skipMajors: true });
+    expect(stats.notLongTail).toBe(3);
+    expect(stats.notLongTailSymbols.sort()).toEqual(['NVDAX', 'ONYC', 'PRIME']);
+    // Meme and the broad RWA tag are not used, so BONK and WIF stay.
+    expect(candidates.map((x) => x.symbol)).toEqual(['Bonk', '$WIF']);
+    const catCalls = urls.filter((x) => x.includes('/coins/markets') && !x.includes('solana-ecosystem')).map((x) => new URL(x).searchParams.get('category')).sort();
+    expect(catCalls).toEqual(['liquid-staking-tokens', 'lp-tokens', 'tokenized-stock']);
+  });
+
+  it('still scans when the category lookup fails', async () => {
+    process.env.COINGECKO_API_KEY = 'k';
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/coins/categories/list')) return new Response('down', { status: 500 });
+      const body = u.pathname.endsWith('/coins/markets') ? markets : u.pathname.endsWith('/coins/list') ? list : multi;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    const cg = await import('../lib/coingecko');
+    const { candidates } = await cg.discoverTokens({ minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10, skipMajors: true });
+    expect(candidates.map((x) => x.symbol)).toEqual(['Bonk', '$WIF']);
   });
 
   it('keeps majors when skipMajors is off (SOL has no mint in this data, so it is counted there)', async () => {

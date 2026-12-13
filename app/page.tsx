@@ -201,7 +201,7 @@ export default function Home() {
                 </div>
               )}
               {data.discovery && (
-                <p className="note">Checked the top {data.discovery.coinsListed} Solana-ecosystem coins on CoinGecko by market cap: {data.discovery.stables} stablecoins{data.params.skipMajors ? `, ${data.discovery.majors} majors` : ''} and {data.discovery.noSolanaMint} without a Solana mint skipped. Of {data.discovery.poolLookups} looked up onchain, {data.discovery.thinPools} had their deepest pool below the liquidity floor, {data.discovery.youngPools} a pool younger than 14 days, and {data.discovery.noPool} no pool.</p>
+                <p className="note">Checked the top {data.discovery.coinsListed} Solana-ecosystem coins on CoinGecko by market cap: {data.discovery.stables} stablecoins{data.params.skipMajors ? `, ${data.discovery.majors} majors` : ''} {data.discovery.notLongTail ? `, ${data.discovery.notLongTail} tokenized-asset, LP or staking tokens (${(data.discovery.notLongTailSymbols ?? []).join(', ')})` : ''} and {data.discovery.noSolanaMint} without a Solana mint skipped. Of {data.discovery.poolLookups} looked up onchain, {data.discovery.thinPools} had their deepest pool below the liquidity floor, {data.discovery.youngPools} a pool younger than 14 days, and {data.discovery.noPool} no pool.</p>
               )}
             </details>
           </section>
