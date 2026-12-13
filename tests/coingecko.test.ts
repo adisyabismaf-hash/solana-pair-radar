@@ -44,12 +44,32 @@ describe('coingecko client', () => {
   it('discovers tokens: skips stables, young and thin pools, keeps deepest pool per token', async () => {
     process.env.COINGECKO_API_KEY = 'test-key';
     const cg = await import('../lib/coingecko');
-    const out = await cg.discoverTokens({ pages: 2, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10 });
+    const { candidates: out, stats } = await cg.discoverTokens({ maxPages: 10, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10 });
     expect(out.map((x) => x.symbol)).toEqual(['SOL', 'TKN']);
+    expect(stats).toEqual({ pagesScanned: 1, poolsSeen: 4, thinPools: 1, youngPools: 1, stableSides: 1 }); // short page ends paging
     expect(out[0]).toMatchObject({ address: SOL, poolAddress: 'P1', liquidityUsd: 9_000_000 });
     expect(calls[0].url).toContain('https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools?');
     expect(calls[0].url).toContain('sort=h24_volume_usd_desc');
     expect(calls[0].headers['x-cg-pro-api-key']).toBe('test-key');
+  });
+
+  it('keeps paging past SOL/stable pools until enough tokens are found, and stops at maxPages', async () => {
+    process.env.COINGECKO_API_KEY = 'k';
+    // Page 1: 20 deep SOL/USDC pools (what the real top of the list looks like). Page 2+: the token pools.
+    const solOnly = { data: Array.from({ length: 20 }, (_, i) => ({ ...pools.data[0], id: `solana_S${i}`, attributes: { ...pools.data[0].attributes, address: `S${i}` } })), included: pools.included };
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
+      const page = Number(new URL(url).searchParams.get('page'));
+      const body = page === 1 ? solOnly : { ...pools, data: Array.from({ length: 20 }, (_, i) => ({ ...pools.data[1], id: `solana_T${page}_${i}`, attributes: { ...pools.data[1].attributes, address: `T${page}_${i}` } })) };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    const cg = await import('../lib/coingecko');
+    const { candidates, stats } = await cg.discoverTokens({ maxPages: 3, minLiquidityUsd: 100_000, minPoolAgeDays: 14, maxTokens: 10 });
+    expect(candidates.map((x) => x.symbol)).toEqual(['SOL', 'TKN']); // only 2 distinct tokens exist in this data
+    expect(stats.pagesScanned).toBe(3); // went past page 1, capped at maxPages
+    expect(stats.stableSides).toBe(20);
+    expect(urls.map((u) => new URL(u).searchParams.get('page'))).toEqual(['1', '2', '3']);
   });
 
   it('paid plan uses token OHLCV; candles ascending; empty-hour ratio counted', async () => {
@@ -78,7 +98,7 @@ describe('coingecko client', () => {
     process.env.COINGECKO_API_KEY = 'super-secret';
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 401 })));
     const cg = await import('../lib/coingecko');
-    await expect(cg.discoverTokens({ pages: 1, minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 })).rejects.toThrow(/^CoinGecko 401 on \/onchain/);
-    await cg.discoverTokens({ pages: 1, minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 }).catch((e) => expect(String(e)).not.toContain('super-secret'));
+    await expect(cg.discoverTokens({ maxPages: 1, minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 })).rejects.toThrow(/^CoinGecko 401 on \/onchain/);
+    await cg.discoverTokens({ maxPages: 1, minLiquidityUsd: 1, minPoolAgeDays: 0, maxTokens: 1 }).catch((e) => expect(String(e)).not.toContain('super-secret'));
   });
 });

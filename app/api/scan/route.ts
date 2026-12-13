@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { config, discoverTokens, hourlyCandles, mapLimit, apiCallCount } from '@/lib/coingecko';
+import { config, discoverTokens, hourlyCandles, mapLimit, apiCallCount, type DiscoveryStats } from '@/lib/coingecko';
 import { DEFAULT_SETTINGS, scanPairs, type TokenSeries } from '@/lib/pairs';
 import { sampleTokens } from '@/lib/sample';
 
@@ -23,11 +23,15 @@ export async function GET(req: Request) {
     let tokens: TokenSeries[] = [];
     const excluded: { symbol: string; reason: string }[] = [];
     let source = 'mock';
+    let discovery: DiscoveryStats | null = null;
     if (mock) {
       tokens = sampleTokens(hours);
     } else {
       const c = config();
-      const cands = await discoverTokens({ pages: c.plan === 'paid' ? 3 : 2, minLiquidityUsd, minPoolAgeDays: 14, maxTokens });
+      // Pages above 10 need the Analyst plan; 10 pages = 200 pools is plenty for both.
+      const found = await discoverTokens({ maxPages: 10, minLiquidityUsd, minPoolAgeDays: 14, maxTokens });
+      discovery = found.stats;
+      const cands = found.candidates;
       const res = await mapLimit(cands, c.concurrency, (x) => hourlyCandles(x, hours));
       res.forEach((r, i) => {
         const x = cands[i];
@@ -35,6 +39,7 @@ export async function GET(req: Request) {
         const { candles, emptyRatio } = r.value;
         source = r.value.source;
         if (emptyRatio > maxEmpty) { excluded.push({ symbol: x.symbol, reason: `${Math.round(emptyRatio * 100)}% of hours had no trades` }); return; }
+        if (tokens.length >= maxTokens) return;
         tokens.push({ address: x.address, symbol: x.symbol, name: x.name, liquidityUsd: x.liquidityUsd, volume24hUsd: x.volume24hUsd, poolAddress: x.poolAddress, candles });
       });
     }
@@ -46,6 +51,7 @@ export async function GET(req: Request) {
       params: { minLiquidityUsd, maxTokens, hours, maxEmpty, settings },
       tokens: tokens.map((t) => ({ address: t.address, symbol: t.symbol, name: t.name, liquidityUsd: t.liquidityUsd, volume24hUsd: t.volume24hUsd, bars: t.candles.length, lastPrice: t.candles.at(-1)?.close ?? null })),
       excluded,
+      discovery,
       pairCount: pairs.length,
       pairs: pairs.slice(0, 60),
       apiCalls: apiCallCount(),

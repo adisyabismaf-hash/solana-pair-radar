@@ -101,6 +101,9 @@ export default function Home() {
                 <summary>Universe ({data.tokens.length}) and exclusions ({data.excluded.length})</summary>
                 <ul>{data.tokens.map((t) => <li key={t.address}>{t.symbol}: deepest pool {usd(t.liquidityUsd)}, {t.bars} hourly bars</li>)}</ul>
                 <ul>{data.excluded.map((x) => <li key={x.symbol}>{x.symbol}: {x.reason}</li>)}</ul>
+                {data.discovery && (
+                  <p className="muted">Looked at {data.discovery.poolsSeen} top Solana pools ({data.discovery.pagesScanned} pages): {data.discovery.thinPools} below the liquidity floor, {data.discovery.youngPools} younger than 14 days, {data.discovery.stableSides} stablecoin sides skipped.</p>
+                )}
               </details>
             </section>
             {current && <PairDetail p={current} settings={data.params.settings} onLogged={() => setLogKey((k) => k + 1)} />}

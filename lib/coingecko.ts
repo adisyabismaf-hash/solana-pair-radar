@@ -82,23 +82,34 @@ export interface Candidate {
   liquidityUsd: number; volume24hUsd: number; priceUsd: number;
 }
 
+export interface DiscoveryStats {
+  pagesScanned: number; poolsSeen: number; thinPools: number; youngPools: number; stableSides: number;
+}
+
 /**
  * Discover the token universe from Solana's most traded pools.
- * Each token keeps its deepest pool. Stablecoins and young pools are excluded.
+ * The top pools are dominated by SOL against stablecoins, so we page on (up to maxPages, 20 pools each)
+ * until enough distinct non-stable tokens pass the filters. Each token keeps its deepest pool.
+ * Stablecoins, thin pools and young pools are excluded; the counts are returned so the UI can show them.
  */
-export async function discoverTokens(opts: { pages: number; minLiquidityUsd: number; minPoolAgeDays: number; maxTokens: number }): Promise<Candidate[]> {
+export async function discoverTokens(opts: { maxPages: number; minLiquidityUsd: number; minPoolAgeDays: number; maxTokens: number }): Promise<{ candidates: Candidate[]; stats: DiscoveryStats }> {
   const best = new Map<string, Candidate>();
+  const stats: DiscoveryStats = { pagesScanned: 0, poolsSeen: 0, thinPools: 0, youngPools: 0, stableSides: 0 };
   const now = Date.now();
-  for (let page = 1; page <= opts.pages; page++) {
+  // A few spare tokens, because some will be dropped later for empty hours or failed candles.
+  const target = opts.maxTokens + 3;
+  for (let page = 1; page <= opts.maxPages; page++) {
     const r = await get<PoolsResponse>(`/onchain/networks/${NETWORK}/pools`, {
       include: 'base_token,quote_token', sort: 'h24_volume_usd_desc', page,
     });
+    stats.pagesScanned++;
     const tok = new Map((r.included ?? []).filter((x) => x.type === 'token').map((x) => [x.id, x.attributes]));
-    for (const p of r.data) {
+    for (const p of r.data ?? []) {
+      stats.poolsSeen++;
       const reserve = num(p.attributes.reserve_in_usd);
       const created = p.attributes.pool_created_at ? Date.parse(p.attributes.pool_created_at) : NaN;
-      if (!(reserve >= opts.minLiquidityUsd)) continue;
-      if (Number.isFinite(created) && now - created < opts.minPoolAgeDays * 86_400_000) continue;
+      if (!(reserve >= opts.minLiquidityUsd)) { stats.thinPools++; continue; }
+      if (Number.isFinite(created) && now - created < opts.minPoolAgeDays * 86_400_000) { stats.youngPools++; continue; }
       const sides: [JsonApiRef, string | null][] = [
         [p.relationships.base_token, p.attributes.base_token_price_usd],
         [p.relationships.quote_token, p.attributes.quote_token_price_usd],
@@ -108,7 +119,7 @@ export async function discoverTokens(opts: { pages: number; minLiquidityUsd: num
         const t = id ? tok.get(id) : undefined;
         if (!id || !t) continue;
         const price = num(px);
-        if (STABLES.has(t.symbol.toUpperCase()) || (price > 0.97 && price < 1.03)) continue;
+        if (STABLES.has(t.symbol.toUpperCase()) || (price > 0.97 && price < 1.03)) { stats.stableSides++; continue; }
         const prev = best.get(id);
         if (!prev || reserve > prev.liquidityUsd) {
           best.set(id, {
@@ -118,8 +129,10 @@ export async function discoverTokens(opts: { pages: number; minLiquidityUsd: num
         }
       }
     }
+    if (best.size >= target || (r.data ?? []).length < 20) break;
   }
-  return [...best.values()].sort((a, b) => b.liquidityUsd - a.liquidityUsd).slice(0, opts.maxTokens);
+  const candidates = [...best.values()].sort((a, b) => b.liquidityUsd - a.liquidityUsd).slice(0, target);
+  return { candidates, stats };
 }
 
 /** Hourly USD candles, ascending. Paid plans use token-level OHLCV (all pools); demo uses the token's deepest pool. */
