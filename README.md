@@ -4,7 +4,7 @@
 
 Long Tail hackathon (CoinGecko API x Superteam Earn) · Track: **Trading & Financial Markets**
 
-- Live app: `<add Vercel URL>`
+- Live app: https://solana-pair-radar.vercel.app
 - Demo video (≤ 3 min): `<add YouTube/Loom/X link>`
 
 ![screenshot](docs/screenshots/overview.png)
@@ -58,12 +58,12 @@ CoinGecko data drives every number in the app. Onchain network ID: `solana`.
 Requirements: Node 20+.
 
 ```bash
-git clone <this repo>
+git clone https://github.com/adisyabismaf-hash/solana-pair-radar.git
 cd solana-pair-radar
 npm install
 cp .env.example .env.local   # then put your CoinGecko key in .env.local
 npm run dev                  # http://localhost:3000
-npm test                     # 19 unit tests (stats, backtest, memo, API client)
+npm test                     # 23 unit tests (stats, backtest, memo, API client)
 ```
 
 UI without a key (synthetic data, clearly bannered): `MOCK_DATA=1 npm run dev`.
@@ -88,7 +88,7 @@ lib/coingecko.ts        API client (paid/demo), cache, retries
 lib/stats.ts            OLS, correlation, half-life, rolling z, backtest
 lib/pairs.ts            pair filters, labels, ranking
 lib/memo.ts             decision memo encode/parse + transaction
-components/             UI (pairs table, z chart, detail, decision log)
+components/             UI (pairs list, z bar, interactive z chart, detail, decision log)
 tests/                  vitest unit tests
 ```
 
