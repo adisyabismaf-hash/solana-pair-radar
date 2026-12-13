@@ -1,0 +1,95 @@
+# Solana Pair Radar
+
+**Find Solana token pairs that normally move together but have drifted apart, check whether that gap has closed before, and log your decision onchain.**
+
+Long Tail hackathon (CoinGecko API x Superteam Earn) · Track: **Trading & Financial Markets**
+
+- Live app: `<add Vercel URL>`
+- Demo video (≤ 3 min): `<add YouTube/Loom/X link>`
+
+![screenshot](docs/screenshots/overview.png)
+
+## Who it is for
+
+Spot traders on Solana who hold long-tail tokens and want to know *when one token is unusually expensive or cheap relative to a related token*, without staring at charts. A typical use: "I hold token X. Is it stretched vs SOL or vs a token it usually tracks, and has that kind of gap closed before?"
+
+## What it does
+
+1. **Builds a liquid universe**: pulls Solana's most traded pools from CoinGecko, keeps each token's deepest pool, drops stablecoins, pools younger than 14 days and pools below a liquidity floor you choose.
+2. **Pulls hourly price history** for every token (up to ~41 days).
+3. **Tests every pair**:
+   - hedge ratio β from `ln A = α + β·ln B` (OLS)
+   - correlation of hourly log returns
+   - mean-reversion **half-life** of the spread (AR(1) fit)
+   - **rolling z-score** of the spread (72h window, past data only)
+4. **Labels each pair**: `signal` (|z| ≥ entry, filters pass), `watch`, `stretched` (|z| ≥ 3.5: possible break, do not open), `skip` (fails filters, with the reason shown).
+5. **Out-of-sample check per pair**: β is fitted on the first 60% of history; trades are simulated only on the last 40% with rolling z (no look-ahead) and 30 bps per swap (4 swaps per round trip). Shows trades, win rate, average return and max drawdown. It is a sanity check, not a profit claim.
+6. **Onchain decision log**: connect a Solana wallet and record "I take this trade / I skip it / I closed it". The app writes a memo transaction with the pair, z-score, β and half-life at that moment. The log is read back **from Solana**, not from a database, and each entry shows whether the spread has since moved toward the mean.
+
+Spot-only users get a plain alternative too: "Holding the rich token? Rotating into the cheap one is the spot-only version."
+
+## How CoinGecko API is used
+
+CoinGecko data drives every number in the app. Onchain network ID: `solana`.
+
+| Endpoint | Used for |
+|---|---|
+| `GET /onchain/networks/solana/pools?include=base_token,quote_token&sort=h24_volume_usd_desc&page=N` | Token universe: liquidity (`reserve_in_usd`), pool age (`pool_created_at`), 24h volume, token symbols/addresses from `included` |
+| `GET /onchain/networks/solana/tokens/{address}/ohlcv/hour?limit=…&include_empty_intervals=true` (Analyst plan) | Hourly USD closes per token, aggregated across pools |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour?token={address}&…` (Demo-key fallback) | Same, from the token's deepest pool |
+
+- `include_empty_intervals=true` lets us measure how many hours had **no trades**; tokens above 20% empty hours are excluded (thin long-tail tokens produce fake-looking stability).
+- Responses are cached for 10 minutes server-side; 429s are retried with back-off. One full scan of 14 tokens is about 17 API calls.
+- The API key stays on the server (Next.js route handler). It is never sent to the browser and never appears in error messages.
+- Attribution "Data by CoinGecko API" is shown next to every dataset.
+
+## How Solana is used
+
+- **Data**: all prices and liquidity come from Solana DEX pools.
+- **Wallet**: Solana wallet adapter (Phantom, Solflare, Backpack, any Wallet Standard wallet).
+- **Signed transaction**: each decision is a transaction to the SPL Memo program (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`), signed by the user, containing a compact JSON record (`app: "SPR1"`, pair mints, z, β, half-life, time). No tokens move.
+- **Reading back**: the log uses `getSignaturesForAddress` on the user's wallet and parses our memos, so the track record is public, timestamped and cannot be edited afterwards.
+- Default cluster is **devnet** (free). Set `NEXT_PUBLIC_SOLANA_CLUSTER=mainnet-beta` for mainnet (costs a normal transaction fee).
+
+## Setup
+
+Requirements: Node 20+.
+
+```bash
+git clone <this repo>
+cd solana-pair-radar
+npm install
+cp .env.example .env.local   # then put your CoinGecko key in .env.local
+npm run dev                  # http://localhost:3000
+npm test                     # 19 unit tests (stats, backtest, memo, API client)
+```
+
+UI without a key (synthetic data, clearly bannered): `MOCK_DATA=1 npm run dev`.
+
+### Deploy (Vercel)
+
+Import the repo, then set env vars `COINGECKO_API_KEY`, `COINGECKO_PLAN` (`paid` or `demo`) and optionally `NEXT_PUBLIC_SOLANA_CLUSTER`. Do **not** set `MOCK_DATA`.
+
+## Method notes and limits
+
+- Correlation and half-life filters are a practical screen, not a formal cointegration test.
+- β uses the full window for the live z-score; the out-of-sample check uses β from the formation window only.
+- Shorting long-tail tokens on Solana is often not possible; the spot-only rotation line covers that case.
+- Signals can fail when a token has news, an unlock or a liquidity change. `stretched` exists to stop you adding into a break.
+- Not financial advice.
+
+## Project structure
+
+```
+app/api/scan/route.ts   server route: CoinGecko -> universe -> pair stats
+lib/coingecko.ts        API client (paid/demo), cache, retries
+lib/stats.ts            OLS, correlation, half-life, rolling z, backtest
+lib/pairs.ts            pair filters, labels, ranking
+lib/memo.ts             decision memo encode/parse + transaction
+components/             UI (pairs table, z chart, detail, decision log)
+tests/                  vitest unit tests
+```
+
+## Built during the hackathon
+
+Started 13 Dec 2026 for Long Tail. Everything in this repo was written during the hackathon window.
