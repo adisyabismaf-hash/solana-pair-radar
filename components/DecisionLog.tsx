@@ -57,7 +57,7 @@ export default function DecisionLog({ pairs, refreshKey }: { pairs: PairResult[]
               let verdict = 'Pair not in current scan';
               if (zNow !== null) {
                 const moved = Math.abs(zNow) - Math.abs(rec.z);
-                verdict = Math.abs(zNow) < 0.5 ? 'Reverted to mean' : moved < 0 ? 'Moving toward mean' : 'Moved further away';
+                verdict = Math.abs(zNow) < 0.5 ? 'Reverted to mean' : Math.abs(moved) < 0.05 ? 'No change yet' : moved < 0 ? 'Moving toward mean' : 'Moved further away';
               }
               return (
                 <tr key={sig}>
