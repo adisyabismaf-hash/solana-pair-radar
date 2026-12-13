@@ -107,3 +107,7 @@ tests/                  vitest unit tests
 ## Built during the hackathon
 
 Started 13 Dec 2026 for Long Tail. Everything in this repo was written during the hackathon window.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -2,6 +2,7 @@
   "name": "solana-pair-radar",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Relative-value (pair) radar for Solana tokens, powered by CoinGecko onchain data, with an onchain decision log.",
   "scripts": {
     "dev": "next dev",
